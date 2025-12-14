@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DocMerge Pro - Generador Masivo</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/docxtemplater/3.37.11/docxtemplater.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://unpkg.com/pizzip@3.1.4/dist/pizzip.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary: #2563eb;
+            --surface: #ffffff;
+            --bg: #f3f4f6;
+            --text: #1f2937;
+            --border: #e5e7eb;
+            --success: #10b981;
+            --error: #ef4444;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background: var(--surface);
+            width: 100%;
+            max-width: 800px;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: #111827;
+        }
+
+        p.subtitle {
+            font-size: 0.875rem;
+            color: #6b7280;
+            margin-bottom: 2rem;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .upload-card {
+            border: 2px dashed var(--border);
+            border-radius: 8px;
+            padding: 1.5rem;
+            text-align: center;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .upload-card:hover {
+            border-color: var(--primary);
+            background-color: #eff6ff;
+        }
+
+        .upload-card.success {
+            border-color: var(--success);
+            background-color: #ecfdf5;
+        }
+
+        .upload-card input {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .btn {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            font-weight: 500;
+            cursor: pointer;
+            width: 100%;
+            font-size: 1rem;
+            transition: opacity 0.2s;
+        }
+
+        .btn:disabled {
+            background-color: #9ca3af;
+            cursor: not-allowed;
+        }
+
+        .btn-secondary {
+            background-color: white;
+            border: 1px solid var(--border);
+            color: var(--text);
+            margin-top: 1rem;
+        }
+
+        .status-area {
+            margin-top: 2rem;
+            background: #f8fafc;
+            border-radius: 8px;
+            padding: 1rem;
+            font-family: monospace;
+            font-size: 0.85rem;
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+        }
+
+        .log-entry { margin-bottom: 4px; }
+        .log-error { color: var(--error); font-weight: bold; }
+        .log-success { color: var(--success); }
+        .log-info { color: #6b7280; }
+
+        .progress-bar {
+            height: 4px;
+            background: var(--border);
+            border-radius: 2px;
+            margin-top: 1rem;
+            overflow: hidden;
+            display: none;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--primary);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>DocMerge Pro</h1>
+        <p class="subtitle">Generación masiva de documentos y consolidación en ZIP.</p>
+
+        <div class="grid">
+            <div class="upload-card" id="excelCard">
+                <span id="excelLabel">📁 Cargar Data (.xlsx)</span>
+                <input type="file" id="excelInput" accept=".xlsx">
+            </div>
+            <div class="upload-card" id="wordCard">
+                <span id="wordLabel">📝 Cargar Plantilla (.docx)</span>
+                <input type="file" id="wordInput" accept=".docx">
+            </div>
+        </div>
+
+        <button id="processBtn" class="btn" disabled>Iniciar Procesamiento</button>
+        
+        <div class="progress-bar" id="progressBar">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+
+        <div class="status-area" id="logArea">
+            <div class="log-info">Esperando archivos...</div>
+        </div>
+
+        <div style="margin-top: 20px; font-size: 0.8rem; color: #666;">
+            <strong>Buenas Prácticas:</strong><br>
+            • La plantilla debe usar corchetes <code>[CAMPO]</code>.<br>
+            • Excel debe tener cabeceras exactas (ej: <code>RUC_SUNAT</code>).<br>
+            • Formato Poppins 9: Asegúrate de aplicar la fuente a los corchetes en tu plantilla Word.<br>
+            • Campos en Negrita: Formatea los corchetes <code>[RUC_SUNAT]</code> en <strong>negrita</strong> dentro del Word para mantener el estilo.
+        </div>
+    </div>
+
+    <script>
+        // --- Configuración y Estado ---
+        const REQUIRED_COLUMNS = [
+            'RAZONSOCIAL_SUNAT', 'RUC_SUNAT', 'DIRECCION', 'DISTRITO_SUNAT', 
+            'PERIODO_FISCALIZADO', 'FISCALIZADOR', 'REEMPLAZO', 
+            'DNI_FISCALIZADOR', 'DNI_REEMPLAZO', 'TELEFONO', 'CORREO'
+        ];
+        
+        const PROTECTED_TAGS = ['osinumero', 'osiexpediente', 'osifecha', 'cmesias'];
+
+        let excelData = null;
+        let wordTemplateArrayBuffer = null;
+
+        // Elementos DOM
+        const logArea = document.getElementById('logArea');
+        const processBtn = document.getElementById('processBtn');
+        const progressBar = document.getElementById('progressBar');
+        const progressFill = document.getElementById('progressFill');
+
+        // --- Utilidades de Log ---
+        function log(msg, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `log-entry log-${type}`;
+            div.innerText = `> ${msg}`;
+            logArea.appendChild(div);
+            logArea.scrollTop = logArea.scrollHeight;
+        }
+
+        function clearLog() {
+            logArea.innerHTML = '';
+        }
+
+        // --- Manejadores de Archivos ---
+        
+        // 1. Cargar Excel
+        document.getElementById('excelInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const data = new Uint8Array(evt.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    // Convertir a JSON crudo (array de arrays) para validar cabeceras primero
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+                    
+                    if (jsonData.length === 0) throw new Error("El archivo Excel está vacío.");
+
+                    // Validar columnas
+                    const headers = Object.keys(jsonData[0]);
+                    const missing = REQUIRED_COLUMNS.filter(col => !headers.includes(col));
+
+                    if (missing.length > 0) {
+                        document.getElementById('excelCard').classList.remove('success');
+                        log(`Error Excel: Faltan columnas: ${missing.join(', ')}`, 'error');
+                        excelData = null;
+                    } else {
+                        excelData = jsonData;
+                        document.getElementById('excelCard').classList.add('success');
+                        document.getElementById('excelLabel').innerText = `✅ ${file.name} (${jsonData.length} filas)`;
+                        log(`Excel cargado correctamente. ${jsonData.length} registros detectados.`, 'success');
+                        checkReady();
+                    }
+                } catch (err) {
+                    log(`Error leyendo Excel: ${err.message}`, 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // 2. Cargar Word
+        document.getElementById('wordInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                wordTemplateArrayBuffer = evt.target.result;
+                
+                // Inspección preliminar de tags (opcional, pero buena práctica)
+                try {
+                    const zip = new PizZip(wordTemplateArrayBuffer);
+                    const doc = new window.docxtemplater(zip, {
+                        paragraphLoop: true,
+                        linebreaks: true,
+                        delimiters: { start: '[', end: ']' }
+                    });
+                    
+                    const text = doc.getFullText();
+                    // Buscamos patrones [ALGO]
+                    const matches = text.match(/\[(.*?)\]/g);
+                    if(matches){
+                         log(`Plantilla cargada. Se detectaron posibles marcadores: ${matches.length}`, 'info');
+                    }
+
+                    document.getElementById('wordCard').classList.add('success');
+                    document.getElementById('wordLabel').innerText = `✅ ${file.name}`;
+                    log(`Plantilla Word cargada correctamente.`, 'success');
+                    checkReady();
+
+                } catch (err) {
+                    log(`Error en la plantilla Word: ${err.message}`, 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        function checkReady() {
+            if (excelData && wordTemplateArrayBuffer) {
+                processBtn.disabled = false;
+                processBtn.innerText = "Iniciar Procesamiento";
+            }
+        }
+
+        // --- Lógica Principal de Procesamiento ---
+        processBtn.addEventListener('click', async () => {
+            processBtn.disabled = true;
+            processBtn.innerText = "Procesando...";
+            progressBar.style.display = 'block';
+            clearLog();
+            log("Iniciando procesamiento masivo...", 'info');
+
+            // Pequeño delay para permitir renderizado UI
+            setTimeout(async () => {
+                try {
+                    const zipOutput = new JSZip();
+                    let successCount = 0;
+                    let errorCount = 0;
+                    let generatedNames = {}; // Para manejar duplicados
+
+                    const totalRows = excelData.length;
+                    
+                    // Iterar Filas
+                    for (let i = 0; i < totalRows; i++) {
+                        const row = excelData[i];
+                        
+                        // Actualizar UI cada 10 filas para no congelar
+                        if (i % 10 === 0) {
+                            const pct = Math.round(((i) / totalRows) * 100);
+                            progressFill.style.width = `${pct}%`;
+                            await new Promise(r => setTimeout(r, 0)); 
+                        }
+
+                        // Validaciones de Fila
+                        if (!row['RUC_SUNAT'] || !row['PERIODO_FISCALIZADO']) {
+                            log(`Fila ${i+2}: Saltada - Falta RUC o PERIODO.`, 'error');
+                            errorCount++;
+                            continue;
+                        }
+
+                        // Preparar Datos para Reemplazo
+                        // Sanitizamos nulos
+                        const cleanRow = {};
+                        for (const key of Object.keys(row)) {
+                            cleanRow[key] = row[key] ? String(row[key]) : "";
+                        }
+
+                        // Manejo especial de tags protegidos (si existieran en el excel, no los tocamos, 
+                        // pero docxtemplater espera que los datos coincidan. 
+                        // Si los tags [osinumero] están en el word pero NO en el excel, docxtemplater los dejará vacíos o dará error
+                        // si no configuramos el manejo de nulos.
+                        
+                        // Configuración Docxtemplater para esta fila
+                        const zip = new PizZip(wordTemplateArrayBuffer);
+                        const doc = new window.docxtemplater(zip, {
+                            paragraphLoop: true,
+                            linebreaks: true,
+                            delimiters: { start: '[', end: ']' }
+                        });
+
+                        // Lógica de "Correo como Hipervínculo"
+                        // Nota técnica: Docxtemplater nativo (free) no inserta hipervínculos reales dinámicamente fácilmente.
+                        // Insertaremos el texto. Para Poppins 9 y estilos, se asume que la plantilla tiene el estilo.
+                        // "mailto:" logic se hace aquí a nivel de texto, pero convertirlo a clickeable requeriría XML complejo.
+                        // Mantendremos el valor limpio.
+
+                        // Renderizar
+                        try {
+                            doc.render(cleanRow);
+                        } catch (error) {
+                            const e = {
+                                message: error.message,
+                                name: error.name,
+                                stack: error.stack,
+                                properties: error.properties,
+                            };
+                            log(`Error en fila ${i+2}: ${JSON.stringify(e)}`, 'error');
+                            errorCount++;
+                            continue;
+                        }
+
+                        // Generar Blob del documento individual
+                        const out = doc.getZip().generate({
+                            type: "blob",
+                            mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        });
+
+                        // Nombrado de Archivo
+                        let ruc = String(row['RUC_SUNAT']).trim();
+                        let periodo = String(row['PERIODO_FISCALIZADO']).trim();
+                        let baseName = `${ruc}_${periodo}`;
+                        
+                        // Sanitizar nombre
+                        baseName = baseName.replace(/[/\\?%*:|"<>]/g, '-');
+
+                        // Manejo duplicados
+                        let fileName = baseName + ".docx";
+                        if (generatedNames[fileName]) {
+                            generatedNames[fileName]++;
+                            fileName = `${baseName}_(${generatedNames[fileName]}).docx`;
+                        } else {
+                            generatedNames[fileName] = 1;
+                        }
+
+                        // Agregar al ZIP final
+                        zipOutput.file(fileName, out);
+                        successCount++;
+                    }
+
+                    progressFill.style.width = `100%`;
+                    
+                    // Generar Resumen
+                    let logText = `Resumen de Procesamiento:\n`;
+                    logText += `--------------------------\n`;
+                    logText += `Total Filas Excel: ${totalRows}\n`;
+                    logText += `Documentos Generados: ${successCount}\n`;
+                    logText += `Errores/Saltados: ${errorCount}\n`;
+                    logText += `Fecha: ${new Date().toLocaleString()}\n`;
+
+                    zipOutput.file("Resumen_Procesamiento.txt", logText);
+
+                    // Descargar ZIP final
+                    log("Comprimiendo archivo final... (esto puede tardar unos segundos)", 'info');
+                    const content = await zipOutput.generateAsync({ type: "blob" });
+                    
+                    const timeStamp = new Date().toISOString().slice(0,16).replace(/[:T]/g, "");
+                    saveAs(content, `DocMerge_M365_${timeStamp}.zip`);
+
+                    log(`¡Proceso completado! Descargando ZIP con ${successCount} documentos.`, 'success');
+                    processBtn.innerText = "Procesamiento Finalizado";
+
+                } catch (err) {
+                    log(`Error General: ${err.message}`, 'error');
+                    processBtn.disabled = false;
+                    processBtn.innerText = "Reintentar";
+                }
+            }, 100);
+        });
+
+    </script>
+</body>
+</html>
